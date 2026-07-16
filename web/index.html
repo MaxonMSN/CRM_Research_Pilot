@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="StudyGuard — launch research without burning the panel. Ship, Fix, or Escalate." />
+  <title>StudyGuard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,560;9..144,700&family=IBM+Plex+Mono:wght@500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/style.css?v=17" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%235B9A8B'/%3E%3Cpath d='M8 17l5 5 11-12' fill='none' stroke='%23EEF2F6' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <div class="bg-morph" aria-hidden="true"></div>
+
+  <div class="demo-bar" id="demoBar" hidden>
+    <span class="demo-dot" aria-hidden="true"></span>
+    <span class="demo-bar-label" id="demoBarLabel">Demo</span>
+    <div class="demo-bar-controls">
+      <button type="button" class="btn ghost sm demo-ctrl" id="btnDemoPrev" aria-label="Previous step">‹ Prev</button>
+      <button type="button" class="btn ghost sm demo-ctrl" id="btnDemoPause" aria-label="Pause demo">Pause</button>
+      <button type="button" class="btn ghost sm demo-ctrl" id="btnDemoNext" aria-label="Next step">Next ›</button>
+      <button type="button" class="btn ghost sm" id="btnDemoStop">Stop</button>
+    </div>
+  </div>
+
+  <div class="app" id="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="side-brand">
+        <div class="logo-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M8 17l5 5 11-12" fill="none" stroke="#0C0F12" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <div class="brand-text">
+          <strong>StudyGuard</strong>
+          <span>Launch gate</span>
+        </div>
+      </div>
+
+      <nav class="side-nav" aria-label="Primary">
+        <div class="nav-section-label">Workspace</div>
+        <button type="button" data-nav="home" class="nav-btn active">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1v-9.5z"/></svg>
+          <span>Home</span>
+        </button>
+        <button type="button" data-nav="new" class="nav-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span>New check</span>
+        </button>
+        <button type="button" data-nav="history" class="nav-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v5l3 2"/></svg>
+          <span>History</span>
+        </button>
+        <button type="button" data-nav="demo" class="nav-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M8 6v12l10-6-10-6z"/></svg>
+          <span>Demo</span>
+        </button>
+        <div class="nav-div"></div>
+        <div class="nav-section-label">System</div>
+        <button type="button" data-nav="settings" class="nav-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6l1.4 1.4m10 10 1.4 1.4m0-12.8-1.4 1.4m-10 10-1.4 1.4"/></svg>
+          <span>Settings</span>
+        </button>
+        <button type="button" data-nav="usage" class="nav-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M4 19V5m0 14h16M8 16v-4m4 4V8m4 8v-6"/></svg>
+          <span>AI usage</span>
+        </button>
+        <button type="button" data-nav="about" class="nav-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 10v6m0-8h.01"/></svg>
+          <span>About</span>
+        </button>
+      </nav>
+
+      <div class="side-foot">
+        <span class="pill" id="aiPill">AI off</span>
+        <button type="button" class="icon-only" id="btnCollapse" title="Collapse sidebar" aria-label="Collapse sidebar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M15 6 9 12l6 6"/></svg>
+        </button>
+      </div>
+    </aside>
+
+    <div class="main-wrap">
+      <header class="topbar">
+        <button type="button" class="icon-only mobile-only" id="btnMenu" aria-label="Open menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+        <p class="banner"><span class="badge system">System rules</span> own the verdict · <span class="badge ai-badge">AI wording</span> only when you turn it on</p>
+        <div class="top-actions">
+          <button type="button" class="icon-only" id="btnTheme" title="Toggle theme" aria-label="Toggle theme">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M20 14.5A7.5 7.5 0 1 1 9.5 4 6 6 0 0 0 20 14.5z"/></svg>
+          </button>
+          <button type="button" class="btn ghost sm" id="btnAssistant">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M12 3a7 7 0 0 0-4 12.7V19l4-2 4 2v-3.3A7 7 0 0 0 12 3z"/></svg>
+            Assistant
+          </button>
+        </div>
+      </header>
+
+      <main id="main" class="main" tabindex="-1">
+        <!-- HOME -->
+        <section class="screen" id="screen-home" data-screen="home">
+          <div class="hero">
+            <div class="hero-copy">
+              <p class="eyebrow">Research ops · self-serve safety</p>
+              <h1 class="display">Launch research without burning the panel.</h1>
+              <p class="lede">Answer a short brief about your study. Get a clear decision — <strong>Ship</strong>, <strong>Fix</strong>, or <strong>Escalate</strong> — plus a checklist and a message you can send to Research Ops.</p>
+              <div class="hero-cta">
+                <button type="button" class="btn primary lg" id="btnStart">Start study check</button>
+                <button type="button" class="btn ghost lg" id="btnWatchDemo">Watch demo</button>
+              </div>
+              <ul class="hero-points">
+                <li>Checks cool-down, consent, sample size, incentives, and ownership</li>
+                <li>Gives ReOps a copy-ready packet instead of a vague chat thread</li>
+                <li>Optional AI only explains wording — it does not change the verdict</li>
+              </ul>
+            </div>
+            <div class="hero-card glass float-in">
+              <p class="eyebrow">What you get</p>
+              <ul class="verdict-legend">
+                <li><strong class="c-ship">SHIP</strong> <span>Safe to launch with normal care</span></li>
+                <li><strong class="c-fix">FIX</strong> <span>Clear blockers, then re-run the check</span></li>
+                <li><strong class="c-esc">ESCALATE</strong> <span>Bring ReOps in before you send</span></li>
+              </ul>
+              <p class="muted sm">Based on your real study brief — not sample scores.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- BRIEF -->
+        <section class="screen hidden" id="screen-brief" data-screen="brief">
+          <div class="screen-head">
+            <h1>Study brief</h1>
+            <p class="muted">~5–8 minutes. Every field feeds a real rule.</p>
+            <div class="progress-track" aria-hidden="true"><div class="progress-fill" id="briefProgress"></div></div>
+          </div>
+          <form id="briefForm" class="brief-form glass" novalidate>
+            <fieldset>
+              <legend>Study basics</legend>
+              <label>Study name <input name="studyName" required maxlength="120" placeholder="Checkout friction v2" /></label>
+              <label>Goal <textarea name="goal" rows="2" required placeholder="What decision will this research unlock?"></textarea></label>
+              <div class="row2">
+                <label>Study type
+                  <select name="studyType">
+                    <option value="interview">Interview</option>
+                    <option value="survey">Survey</option>
+                    <option value="usability">Usability</option>
+                    <option value="diary">Diary</option>
+                    <option value="other">Other</option>
+                  </select>
+                </label>
+                <label>Deadline pressure
+                  <select name="deadlinePressure">
+                    <option value="none">None</option>
+                    <option value="this_week">This week</option>
+                    <option value="tomorrow">Tomorrow</option>
+                    <option value="already_late">Already late</option>
+                  </select>
+                </label>
+              </div>
+            </fieldset>
+
+            <fieldset>
+              <legend>Audience</legend>
+              <label>Who / not who <textarea name="audienceDefinition" rows="2" required placeholder="Active buyers last 90d, not enterprise admins…"></textarea></label>
+              <div class="row2">
+                <label>Segment source
+                  <select name="segmentSource">
+                    <option value="existing_panel">Existing panel</option>
+                    <option value="crm_list">CRM list</option>
+                    <option value="external_panel">External panel</option>
+                    <option value="mixed">Mixed</option>
+                    <option value="anyone">Anyone who signs up</option>
+                  </select>
+                </label>
+                <label>Must-have criteria (0–10) <input name="criteriaCount" type="number" min="0" max="10" value="3" /></label>
+              </div>
+              <div class="row2">
+                <label>Reachable N <input name="reachableN" type="number" min="0" placeholder="200" /></label>
+                <label>Target completes <input name="targetCompletes" type="number" min="1" value="12" /></label>
+              </div>
+            </fieldset>
+
+            <fieldset>
+              <legend>Panel safety</legend>
+              <div class="row2">
+                <label>Cool-down respected?
+                  <select name="coolDown">
+                    <option value="yes">Yes</option>
+                    <option value="no">No</option>
+                    <option value="not_sure">Not sure</option>
+                    <option value="no_policy">No policy</option>
+                  </select>
+                </label>
+                <label>Same users in last 30 days?
+                  <select name="recentContact">
+                    <option value="no">No</option>
+                    <option value="some">Some</option>
+                    <option value="many">Many</option>
+                    <option value="unknown">Unknown</option>
+                  </select>
+                </label>
+              </div>
+              <label class="check"><input name="optOutClear" type="checkbox" checked /> Opt-out / unsubscribe path is clear</label>
+            </fieldset>
+
+            <fieldset>
+              <legend>Consent & incentive</legend>
+              <div class="row2">
+                <label>Consent template
+                  <select name="consentReady">
+                    <option value="yes">Ready</option>
+                    <option value="no">Not ready</option>
+                    <option value="not_sure">Not sure</option>
+                  </select>
+                </label>
+                <label class="check mid"><input name="piiOrRecording" type="checkbox" /> Recording / PII involved</label>
+              </div>
+              <div class="row3">
+                <label>Incentive
+                  <select name="incentiveType">
+                    <option value="gift_card">Gift card</option>
+                    <option value="cash">Cash</option>
+                    <option value="product_credit">Product credit</option>
+                    <option value="swag">Swag</option>
+                    <option value="none">None</option>
+                    <option value="other">Other</option>
+                  </select>
+                </label>
+                <label>Amount (USD) <input name="incentiveAmount" type="number" min="0" step="1" value="50" /></label>
+                <label>Session (min) <input name="sessionMinutes" type="number" min="1" value="45" /></label>
+              </div>
+            </fieldset>
+
+            <fieldset>
+              <legend>Ops & sample</legend>
+              <div class="row2">
+                <label>Your role
+                  <select name="requesterRole">
+                    <option value="researcher">Researcher</option>
+                    <option value="pm">PM</option>
+                    <option value="designer">Designer</option>
+                    <option value="eng">Eng</option>
+                    <option value="other">Other</option>
+                  </select>
+                </label>
+                <label>Launch training?
+                  <select name="hasTraining">
+                    <option value="yes">Yes</option>
+                    <option value="no">No</option>
+                    <option value="not_sure">Not sure</option>
+                  </select>
+                </label>
+              </div>
+              <div class="row2">
+                <label class="check mid"><input name="reopsNotified" type="checkbox" /> ReOps notified</label>
+                <label>AI on participant data?
+                  <select name="aiOnPiiData">
+                    <option value="no">No</option>
+                    <option value="yes">Yes</option>
+                    <option value="not_sure">Not sure</option>
+                  </select>
+                </label>
+              </div>
+              <div class="row2">
+                <label class="check mid"><input name="screenerPlanned" type="checkbox" checked /> Screener planned</label>
+                <label class="check mid"><input name="noShowBuffer" type="checkbox" checked /> No-show buffer planned</label>
+              </div>
+            </fieldset>
+
+            <div class="form-actions">
+              <button type="button" class="btn ghost" id="btnSaveDraft">Save draft</button>
+              <button type="submit" class="btn primary lg">Run launch check</button>
+            </div>
+          </form>
+        </section>
+
+        <!-- ANALYZING -->
+        <section class="screen hidden" id="screen-analyzing" data-screen="analyzing">
+          <div class="analyze-stage glass">
+            <div class="orb" aria-hidden="true"></div>
+            <h1>Reading your brief…</h1>
+            <p class="muted">Deterministic checks — not a magic spinner.</p>
+            <ol class="think-list" id="thinkList"></ol>
+            <div class="skeleton-bento" aria-hidden="true">
+              <div class="shimmer sk"></div>
+              <div class="shimmer sk"></div>
+              <div class="shimmer sk wide"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VERDICT -->
+        <section class="screen hidden" id="screen-verdict" data-screen="verdict">
+          <div class="bento" id="verdictBento">
+            <article class="glass tile verdict-tile" id="verdictTile">
+              <span class="badge system">System rules</span>
+              <p class="eyebrow" id="verdictEyebrow">Launch decision</p>
+              <h1 class="display verdict-word" id="verdictWord">—</h1>
+              <p class="ai-text" id="verdictBlurb"></p>
+              <div class="reason-chips" id="reasonChips"></div>
+            </article>
+            <article class="glass tile risk-tile">
+              <span class="badge system">Risk</span>
+              <div class="risk-ring-wrap">
+                <svg class="risk-ring" viewBox="0 0 120 120" aria-hidden="true">
+                  <circle class="track" cx="60" cy="60" r="52" />
+                  <circle class="value" id="riskArc" cx="60" cy="60" r="52" />
+                </svg>
+                <div class="risk-num">
+                  <span class="mono" id="riskScore">0</span>
+                  <small>/100</small>
+                </div>
+              </div>
+              <p class="muted sm">Confidence <span class="mono" id="confidence">—</span></p>
+            </article>
+            <article class="glass tile impact-tile">
+              <span class="badge system">Estimates</span>
+              <ul class="stat-list" id="impactList"></ul>
+            </article>
+            <div class="tile actions-tile">
+              <button type="button" class="btn primary" id="btnToFixes">See fixes</button>
+              <button type="button" class="btn ghost" id="btnToBrief">ReOps packet</button>
+              <button type="button" class="btn ghost" id="btnDeepAssist" title="AI writes a plan and notes on each blocker — does not change the verdict">Deep assist</button>
+              <button type="button" class="btn ghost" id="btnRerun">Edit brief</button>
+            </div>
+            <article class="glass tile deep-assist-tile" id="deepAssistPanel" hidden>
+              <div class="deep-assist-head">
+                <span class="badge ai">AI wording</span>
+                <strong>Deep assist plan</strong>
+              </div>
+              <p class="muted sm deep-assist-hint">Optional AI explanation of what to do next. Verdict and risk scores stay from system rules.</p>
+              <div class="deep-assist-body ai-text ai-polished" id="deepAssistBody"></div>
+              <button type="button" class="btn ghost sm" id="btnDeepToFixes">See AI notes on each fix →</button>
+            </article>
+          </div>
+        </section>
+
+        <!-- FIXES -->
+        <section class="screen hidden" id="screen-fixes" data-screen="fixes">
+          <div class="screen-head">
+            <h1>Checklist & fixes</h1>
+            <p class="muted ai-text" id="fixIntro">Fix these before launch — or escalate with the packet.</p>
+          </div>
+          <div class="glass deep-assist-banner" id="deepAssistBanner" hidden>
+            <span class="badge ai">Deep assist</span>
+            <span>Yellow <strong>AI</strong> boxes under each blocker are Deep assist notes. Order may be re-prioritized.</span>
+          </div>
+          <div class="fix-toolbar">
+            <button type="button" class="btn ghost sm" id="btnShowAllChecks">Show all checks</button>
+            <button type="button" class="btn ghost sm" id="btnBackVerdict">Back to verdict</button>
+          </div>
+          <div class="check-list" id="checkList"></div>
+        </section>
+
+        <!-- REOPS -->
+        <section class="screen hidden" id="screen-reops" data-screen="reops">
+          <div class="screen-head">
+            <h1>ReOps packet</h1>
+            <p class="muted">Copy to Slack or export Markdown, JSON, PDF, or Word.</p>
+          </div>
+          <div class="reops-grid">
+            <div class="glass reops-preview">
+              <div class="preview-tabs">
+                <button type="button" class="tab active" data-tab="slack">Slack</button>
+                <button type="button" class="tab" data-tab="md">Markdown</button>
+              </div>
+              <pre id="reopsOut" class="reops-out"></pre>
+            </div>
+            <div class="reops-actions glass">
+              <button type="button" class="btn primary" id="btnCopy">Copy</button>
+              <button type="button" class="btn ghost" id="btnExportMd">Export .md</button>
+              <button type="button" class="btn ghost" id="btnExportJson">Export .json</button>
+              <button type="button" class="btn ghost" id="btnExportPdf">Export PDF</button>
+              <button type="button" class="btn ghost" id="btnExportDocx">Export Word (.docx)</button>
+              <button type="button" class="btn ghost" id="btnPolishBrief">AI polish packet</button>
+              <p class="muted sm">PDF and Word use the packet text you see. AI polish rewrites tone only — verdict stays locked.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- HISTORY -->
+        <section class="screen hidden" id="screen-history" data-screen="history">
+          <div class="screen-head">
+            <h1>History</h1>
+            <p class="muted">Stored in this browser only. Select items to delete.</p>
+          </div>
+          <div class="history-toolbar" id="historyToolbar">
+            <label class="check history-select-all"><input type="checkbox" id="historySelectAll" /> Select all</label>
+            <button type="button" class="btn ghost sm" id="btnHistoryDelete" disabled>Delete selected</button>
+            <button type="button" class="btn ghost sm" id="btnHistoryClear">Clear all</button>
+          </div>
+          <div id="historyList" class="history-list"></div>
+        </section>
+
+        <!-- SETTINGS -->
+        <section class="screen hidden" id="screen-settings" data-screen="settings">
+          <div class="screen-head">
+            <h1>Settings</h1>
+            <p class="muted">Theme, focus, and optional Gemini agents.</p>
+          </div>
+          <div class="settings-grid">
+            <div class="glass card">
+              <h2>Look & feel</h2>
+              <label class="check"><input type="checkbox" id="setFocusMode" /> Focus mode (less blur, calmer motion)</label>
+              <label class="check"><input type="checkbox" id="setLight" /> Light paper theme</label>
+            </div>
+            <div class="glass card">
+              <h2>Gemini agents</h2>
+              <label>API key <input type="password" id="setKey" autocomplete="off" placeholder="AIza…" /></label>
+              <label class="check"><input type="checkbox" id="setAI" /> Activate AI wording</label>
+              <label>Default model
+                <select id="setModel"></select>
+              </label>
+              <label class="check"><input type="checkbox" id="setForceModel" /> Force this model for all jobs</label>
+              <div class="row2">
+                <button type="button" class="btn ghost" id="btnTestAI">Test connection</button>
+                <span class="muted sm" id="testAIStatus"></span>
+              </div>
+              <p class="muted sm">Key stays in localStorage. Server never writes it to disk. Models return JSON commands only — they cannot change SHIP/FIX/ESCALATE.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- USAGE -->
+        <section class="screen hidden" id="screen-usage" data-screen="usage">
+          <div class="screen-head">
+            <h1>AI usage</h1>
+            <p class="muted">Local counters only.</p>
+          </div>
+          <div class="glass card" id="usageCard"></div>
+          <button type="button" class="btn ghost" id="btnResetUsage">Reset stats</button>
+        </section>
+
+        <!-- ABOUT -->
+        <section class="screen hidden" id="screen-about" data-screen="about" hidden>
+          <div class="glass card about-card">
+            <h1 class="display sm">About StudyGuard</h1>
+            <p class="lede about-lede">A pre-launch check for user research so self-serve studies do not burn panels or dump chaos on Research Ops.</p>
+
+            <h2 class="about-h">What it does</h2>
+            <ul class="about-points">
+              <li>You fill a short study brief (audience, cool-down, consent, incentives, sample, owner).</li>
+              <li>Fixed rules return one decision: <strong>Ship</strong>, <strong>Fix</strong>, or <strong>Escalate</strong>.</li>
+              <li>You get a checklist of blockers and a packet you can send to Research Ops.</li>
+              <li>Optional AI can explain wording — it cannot change the verdict or scores.</li>
+            </ul>
+
+            <h2 class="about-h">Who it helps</h2>
+            <ul class="about-points">
+              <li><strong>Product managers &amp; designers</strong> — know if a study is safe to launch before inviting people.</li>
+              <li><strong>Researchers</strong> — catch weak samples, unfair incentives, or missing consent early.</li>
+              <li><strong>Research Ops (ReOps)</strong> — only step in when risk is real, with a clear packet instead of a vague chat thread.</li>
+              <li><strong>Team leads</strong> — scale self-serve research without panel burnout or surprise escalations.</li>
+            </ul>
+
+            <h2 class="about-h">How it helps</h2>
+            <ul class="about-points">
+              <li><strong>Time</strong> — fix problems in minutes before launch, not after a failed recruit.</li>
+              <li><strong>Trust</strong> — protect participants from over-contact and unclear consent.</li>
+              <li><strong>Budget</strong> — avoid wasting incentives on poorly planned studies.</li>
+              <li><strong>Ops load</strong> — fewer emergency cleanups; escalations arrive with context.</li>
+            </ul>
+
+            <h2 class="about-h">How to use it</h2>
+            <ul class="about-points">
+              <li>Click <strong>New check</strong> (or Start study check) and fill the brief honestly.</li>
+              <li>Run the launch check and read <strong>Ship / Fix / Escalate</strong>.</li>
+              <li>Open <strong>Fixes</strong>, resolve blockers, then re-run if needed.</li>
+              <li>If Escalate, copy the <strong>ReOps packet</strong> and share it.</li>
+              <li>Use <strong>Demo</strong> anytime for a guided walkthrough of a risky launch.</li>
+            </ul>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Assistant drawer -->
+  <div class="drawer" id="assistant" hidden aria-hidden="true" role="dialog" aria-label="Assistant">
+    <div class="drawer-panel glass" id="assistantPanel">
+      <header class="drawer-header">
+        <h2>Assistant</h2>
+        <button type="button" class="btn-close" id="btnCloseAssistant" aria-label="Close assistant">
+          <span aria-hidden="true">X</span> Close
+        </button>
+      </header>
+      <div class="chat-log" id="chatLog" aria-live="polite"></div>
+      <form id="chatForm" class="chat-form">
+        <input id="chatInput" placeholder="Why is cool-down critical?" autocomplete="off" />
+        <button type="submit" class="btn primary sm">Send</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast-host" id="toastHost" aria-live="polite"></div>
+
+  <script src="/static/app.js?v=17" defer></script>
+  <script src="/static/demo.js?v=17" defer></script>
+</body>
+</html>

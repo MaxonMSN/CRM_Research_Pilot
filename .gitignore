@@ -1,0 +1,4 @@
+launchpilot
+*.exe
+.DS_Store
+.env

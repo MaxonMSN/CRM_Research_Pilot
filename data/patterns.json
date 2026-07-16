@@ -1,0 +1,6 @@
+{
+  "enterprise_auth": ["okta", "azure_ad"],
+  "crm_preferred": ["salesforce", "hubspot"],
+  "warehouse_preferred": ["snowflake", "bigquery", "redshift"],
+  "notes": "Loaded for documentation; rules live in Go engine for determinism."
+}
