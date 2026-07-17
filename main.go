@@ -161,6 +161,8 @@ type aiBody struct {
 	Question    string          `json:"question"`
 	UserMessage string          `json:"userMessage"`
 	FAQ         json.RawMessage `json:"faq"`
+	Mode        string          `json:"mode"`        // auto|grounded|history|general
+	GroundNote  string          `json:"groundNote"`  // extra grounding context
 }
 
 func handleAITest(w http.ResponseWriter, r *http.Request) {
@@ -260,12 +262,38 @@ func handleAIChat(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "question required", 400)
 		return
 	}
+	mode := strings.ToLower(strings.TrimSpace(b.Mode))
+	if mode == "" {
+		mode = "auto"
+	}
+	// Prefix user message with mode + optional ground note for the agent.
+	var prefix strings.Builder
+	prefix.WriteString("mode: ")
+	prefix.WriteString(mode)
+	prefix.WriteString("\n")
+	if b.GroundNote != "" {
+		// cap ground note size
+		note := b.GroundNote
+		if len(note) > 6000 {
+			note = note[:6000] + "…"
+		}
+		prefix.WriteString("GROUNDING CONTEXT:\n")
+		prefix.WriteString(note)
+		prefix.WriteString("\n---\n")
+	}
+	prefix.WriteString("USER QUESTION:\n")
+	prefix.WriteString(q)
+
 	statsJSON, known := resolveStats(b)
+	if mode == "general" && len(b.Report) == 0 && len(b.Stats) == 0 {
+		// empty stats packet is fine
+		statsJSON = `{"schema":"studyguard.stats.v1","verdict":"","risk_score":0,"note":"general_mode"}`
+	}
 	model := b.Model
 	if model == "" {
 		model = ai.DefaultModelForJob("A5")
 	}
-	env := ai.RunAgent(b.APIKey, model, "A5", statsJSON, q, known)
+	env := ai.RunAgent(b.APIKey, model, "A5", statsJSON, prefix.String(), known)
 	writeJSON(w, env)
 }
 

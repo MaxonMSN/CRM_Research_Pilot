@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,560;9..144,700&family=IBM+Plex+Mono:wght@500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/style.css?v=19" />
+  <link rel="stylesheet" href="/static/style.css?v=20" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%235B9A8B'/%3E%3Cpath d='M8 17l5 5 11-12' fill='none' stroke='%23EEF2F6' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
 </head>
 <body>
@@ -542,25 +542,68 @@
   </div>
 
   <!-- Assistant drawer -->
-  <div class="drawer" id="assistant" hidden aria-hidden="true" role="dialog" aria-label="Assistant">
-    <div class="drawer-panel glass" id="assistantPanel">
-      <header class="drawer-header">
-        <h2>Assistant</h2>
-        <button type="button" class="btn-close" id="btnCloseAssistant" aria-label="Close assistant">
-          <span aria-hidden="true">X</span> Close
-        </button>
+  <div class="drawer" id="assistant" hidden aria-hidden="true" role="dialog" aria-label="StudyGuard Assistant">
+    <div class="drawer-panel glass assistant-panel" id="assistantPanel">
+      <header class="drawer-header asst-header">
+        <div class="asst-title-block">
+          <h2>Assistant</h2>
+          <span class="muted sm" id="asstStatus">Ready to help</span>
+        </div>
+        <div class="asst-header-actions">
+          <button type="button" class="icon-tool" id="btnAsstNew" title="New chat" aria-label="New chat">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M12 5v14M5 12h14"/><path d="M4 18.5V7a2 2 0 0 1 2-2h9l5 4v9.5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" opacity=".35"/></svg>
+          </button>
+          <button type="button" class="icon-tool" id="btnAsstHistory" title="Chat history" aria-label="Chat history" aria-expanded="false">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v5l3 2"/></svg>
+          </button>
+          <button type="button" class="btn-close" id="btnCloseAssistant" aria-label="Close assistant">
+            <span aria-hidden="true">✕</span>
+          </button>
+        </div>
       </header>
-      <div class="chat-log" id="chatLog" aria-live="polite"></div>
-      <form id="chatForm" class="chat-form">
-        <input id="chatInput" placeholder="Why is cool-down critical?" autocomplete="off" />
-        <button type="submit" class="btn primary sm">Send</button>
-      </form>
+
+      <div class="asst-history-panel" id="asstHistoryPanel" hidden>
+        <div class="asst-hist-head">
+          <strong>Chats</strong>
+          <button type="button" class="btn ghost sm" id="btnAsstHistClose">Back</button>
+        </div>
+        <div id="asstHistoryList" class="asst-history-list"></div>
+      </div>
+
+      <div class="asst-main" id="asstMain">
+        <div class="asst-tools glass-lite">
+          <label class="asst-field">
+            <span>Mode</span>
+            <select id="asstMode" aria-label="Assistant grounding mode">
+              <option value="auto">Auto — use current check if any</option>
+              <option value="grounded">Grounded — current report only</option>
+              <option value="history">Grounded — pick a past check</option>
+              <option value="general">General — research ops Q&amp;A</option>
+            </select>
+          </label>
+          <label class="asst-field" id="asstGroundWrap" hidden>
+            <span>Research history</span>
+            <select id="asstGroundReport" aria-label="Select past research check"></select>
+          </label>
+          <div class="asst-quick" id="asstQuick" role="group" aria-label="Quick prompts"></div>
+        </div>
+
+        <div class="chat-log" id="chatLog" aria-live="polite"></div>
+
+        <form id="chatForm" class="chat-form asst-compose">
+          <textarea id="chatInput" rows="2" placeholder="Ask anything — e.g. What is cool-down? What should I fix first?" autocomplete="off"></textarea>
+          <div class="asst-compose-row">
+            <button type="button" class="btn ghost sm" id="btnAsstSuggest" title="Suggest next questions">Ideas</button>
+            <button type="submit" class="btn primary sm" id="btnAsstSend">Send</button>
+          </div>
+        </form>
+      </div>
     </div>
   </div>
 
   <div class="toast-host" id="toastHost" aria-live="polite"></div>
 
-  <script src="/static/app.js?v=19" defer></script>
-  <script src="/static/demo.js?v=19" defer></script>
+  <script src="/static/app.js?v=20" defer></script>
+  <script src="/static/demo.js?v=20" defer></script>
 </body>
 </html>

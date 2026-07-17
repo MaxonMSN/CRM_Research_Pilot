@@ -225,7 +225,7 @@ func MaxTokensForJob(job string) int {
 	case "A3", "brief", "reops":
 		return 1024
 	case "A5", "chat":
-		return 768
+		return 1200
 	case "A6", "deep":
 		return 1536
 	default:

@@ -12,6 +12,7 @@
     draft: "sg_draft",
     history: "sg_history",
     usage: "sg_usage",
+    chats: "sg_chats_v1",
   };
 
   const state = {
@@ -262,6 +263,528 @@
     else toast("Copy blocked — select text in the insights panel or try HTTPS/localhost");
   }
 
+  // ─── Advanced Assistant ─────────────────────────────────────────
+  const Asst = {
+    chats: [],
+    activeId: null,
+    mode: "auto",
+    groundReportId: "",
+    init() {
+      this.load();
+      if (!this.activeId || !this.chats.find((c) => c.id === this.activeId)) {
+        this.newChat(false);
+      }
+      this.renderQuick();
+      this.bindUI();
+      this.syncModeUI();
+      this.renderMessages();
+      this.setStatus();
+    },
+    load() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(LS.chats) || "null");
+        if (raw && Array.isArray(raw.chats)) {
+          this.chats = raw.chats.slice(0, 40);
+          this.activeId = raw.activeId || (this.chats[0] && this.chats[0].id);
+        }
+      } catch {
+        this.chats = [];
+      }
+    },
+    save() {
+      localStorage.setItem(
+        LS.chats,
+        JSON.stringify({ chats: this.chats.slice(0, 40), activeId: this.activeId })
+      );
+    },
+    active() {
+      return this.chats.find((c) => c.id === this.activeId) || null;
+    },
+    newChat(welcome = true) {
+      const id = "c" + Date.now();
+      const chat = {
+        id,
+        title: "New chat",
+        createdAt: new Date().toISOString(),
+        mode: this.mode || "auto",
+        groundReportId: this.groundReportId || "",
+        messages: [],
+      };
+      this.chats.unshift(chat);
+      this.activeId = id;
+      this.save();
+      this.hideHistory();
+      this.renderMessages();
+      if (welcome) this.pushWelcome();
+      this.setStatus();
+      this.renderHistoryList();
+    },
+    pushWelcome() {
+      const bits = [
+        "Hi — I’m the **StudyGuard Assistant**.",
+        "",
+        "I can:",
+        "- Explain terms (cool-down, ReOps, consent, incentives…)",
+        "- Walk you through **what to click** when you’re stuck",
+        "- Use your **current check** or a **past research history** item as context",
+        "- Answer **general** research-ops questions without a report",
+        "",
+        state.report
+          ? `You have a live check open: **${state.report.verdict}** · risk **${state.report.riskScore}/100**. Ask “what should I do next?”`
+          : "No check open yet — use **General** mode, or run a study check first for grounded advice.",
+        "",
+        aiEnabled()
+          ? "AI is **on** — answers can be free-form."
+          : "AI is **off** — I’ll use the built-in FAQ. Turn on AI in Settings for richer chat.",
+      ];
+      this.addMessage("bot", bits.join("\n"), false);
+    },
+    addMessage(role, text, isAi) {
+      const chat = this.active();
+      if (!chat) return;
+      chat.messages.push({ role, text, ai: !!isAi, ts: Date.now() });
+      if (role === "user" && chat.title === "New chat") {
+        chat.title = String(text).slice(0, 48) + (text.length > 48 ? "…" : "");
+      }
+      // cap messages per chat
+      if (chat.messages.length > 80) chat.messages = chat.messages.slice(-80);
+      this.save();
+      this.renderMessages();
+    },
+    setStatus(extra) {
+      const el = document.getElementById("asstStatus");
+      if (!el) return;
+      const mode = document.getElementById("asstMode")?.value || this.mode;
+      const labels = {
+        auto: "Auto context",
+        grounded: "Grounded · current",
+        history: "Grounded · history",
+        general: "General Q&A",
+      };
+      el.textContent = extra || `${labels[mode] || mode}${aiEnabled() ? " · AI on" : " · FAQ mode"}`;
+    },
+    renderQuick() {
+      const host = document.getElementById("asstQuick");
+      if (!host) return;
+      const chips = [
+        { label: "What is cool-down?", q: "What is cool-down and why does it matter?" },
+        { label: "What should I do next?", q: "Based on my check, what should I do next? Be concrete." },
+        { label: "Explain my verdict", q: "Explain my Ship/Fix/Escalate verdict in simple language." },
+        { label: "How do I use this app?", q: "I’m new. How do I use StudyGuard step by step?" },
+        { label: "Open Fixes", action: "fixes" },
+        { label: "Open Packet", action: "reops" },
+        { label: "What is ReOps?", q: "What is ReOps and when should I escalate to them?" },
+      ];
+      host.innerHTML = chips
+        .map(
+          (c, i) =>
+            `<button type="button" class="asst-chip" data-qi="${i}">${escapeHtml(c.label)}</button>`
+        )
+        .join("");
+      host.querySelectorAll("[data-qi]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const c = chips[Number(btn.dataset.qi)];
+          if (c.action === "fixes") {
+            if (!state.report) {
+              toast("Run a study check first");
+              return;
+            }
+            showScreen("fixes");
+            this.addMessage("bot", "Opened **Fixes**. Mark items done as you work, then re-run the check.", false);
+            return;
+          }
+          if (c.action === "reops") {
+            if (!state.report) {
+              toast("Run a study check first");
+              return;
+            }
+            renderReops();
+            showScreen("reops");
+            this.addMessage("bot", "Opened the **ReOps packet**. You can copy or export PDF/Word from there.", false);
+            return;
+          }
+          const input = document.getElementById("chatInput");
+          if (input) input.value = c.q;
+          document.getElementById("chatForm")?.requestSubmit();
+        });
+      });
+    },
+    bindUI() {
+      document.getElementById("btnAsstNew")?.addEventListener("click", () => this.newChat(true));
+      document.getElementById("btnAsstHistory")?.addEventListener("click", () => this.showHistory());
+      document.getElementById("btnAsstHistClose")?.addEventListener("click", () => this.hideHistory());
+      document.getElementById("asstMode")?.addEventListener("change", (e) => {
+        this.mode = e.target.value;
+        const chat = this.active();
+        if (chat) {
+          chat.mode = this.mode;
+          this.save();
+        }
+        this.syncModeUI();
+        this.setStatus();
+      });
+      document.getElementById("asstGroundReport")?.addEventListener("change", (e) => {
+        this.groundReportId = e.target.value;
+        const chat = this.active();
+        if (chat) {
+          chat.groundReportId = this.groundReportId;
+          this.save();
+        }
+        this.setStatus("Grounded on history item");
+      });
+      document.getElementById("btnAsstSuggest")?.addEventListener("click", () => {
+        const ideas = this.suggestQuestions();
+        this.addMessage(
+          "bot",
+          "**Ideas you can ask**\n\n" + ideas.map((x) => `- ${x}`).join("\n"),
+          false
+        );
+      });
+      // Enter send, Shift+Enter newline
+      document.getElementById("chatInput")?.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          document.getElementById("chatForm")?.requestSubmit();
+        }
+      });
+    },
+    suggestQuestions() {
+      const r = this.resolveGroundReport();
+      if (!r) {
+        return [
+          "What is a research panel?",
+          "What does Ship / Fix / Escalate mean?",
+          "How do I fill the study brief?",
+          "What is consent vs cool-down?",
+        ];
+      }
+      const fails = (r.failedChecks || []).slice(0, 3).map((c) => c.title);
+      return [
+        `Why did I get ${r.verdict}?`,
+        fails[0] ? `How do I fix: ${fails[0]}?` : "What are my top blockers?",
+        "Who should own each fix — PM, ReOps, or Legal?",
+        "Should I escalate to ReOps now?",
+      ];
+    },
+    syncModeUI() {
+      const modeEl = document.getElementById("asstMode");
+      if (modeEl) modeEl.value = this.mode;
+      const wrap = document.getElementById("asstGroundWrap");
+      const sel = document.getElementById("asstGroundReport");
+      if (!wrap || !sel) return;
+      const need = this.mode === "history";
+      wrap.hidden = !need;
+      if (need) this.fillGroundSelect();
+    },
+    fillGroundSelect() {
+      const sel = document.getElementById("asstGroundReport");
+      if (!sel) return;
+      const hist = loadHistory();
+      if (!hist.length) {
+        sel.innerHTML = `<option value="">No research history yet</option>`;
+        return;
+      }
+      sel.innerHTML = hist
+        .map(
+          (h) =>
+            `<option value="${escapeHtml(String(h.id))}">${escapeHtml(h.name || "Study")} · ${escapeHtml(
+              h.verdict || "?"
+            )} · risk ${escapeHtml(String(h.risk ?? "—"))}</option>`
+        )
+        .join("");
+      if (this.groundReportId) sel.value = this.groundReportId;
+      else if (hist[0]) {
+        this.groundReportId = String(hist[0].id);
+        sel.value = this.groundReportId;
+      }
+    },
+    resolveGroundReport() {
+      const mode = document.getElementById("asstMode")?.value || this.mode;
+      if (mode === "general") return null;
+      if (mode === "history") {
+        const id = document.getElementById("asstGroundReport")?.value || this.groundReportId;
+        const item = loadHistory().find((h) => String(h.id) === String(id));
+        return item?.report || null;
+      }
+      if (mode === "grounded") return state.report || null;
+      // auto
+      return state.report || null;
+    },
+    groundNote(report) {
+      if (!report) return "";
+      const fails = (report.failedChecks || [])
+        .slice(0, 8)
+        .map((c) => `- [${c.severity}] ${c.title}: ${c.reason}`)
+        .join("\n");
+      return [
+        `Study: ${report.brief?.studyName || "—"}`,
+        `Verdict: ${report.verdict} · Risk: ${report.riskScore} · Confidence: ${Math.round(
+          (report.confidence || 0) * 100
+        )}%`,
+        `Goal: ${report.brief?.goal || "—"}`,
+        `Role: ${report.brief?.requesterRole || "—"} · Type: ${report.brief?.studyType || "—"}`,
+        "Failed checks:",
+        fails || "(none)",
+        "Top reasons:",
+        ...(report.topReasons || []).map((x) => `- ${x}`),
+      ].join("\n");
+    },
+    showHistory() {
+      document.getElementById("asstHistoryPanel")?.removeAttribute("hidden");
+      document.getElementById("asstMain")?.setAttribute("hidden", "");
+      document.getElementById("btnAsstHistory")?.setAttribute("aria-expanded", "true");
+      this.renderHistoryList();
+    },
+    hideHistory() {
+      document.getElementById("asstHistoryPanel")?.setAttribute("hidden", "");
+      document.getElementById("asstMain")?.removeAttribute("hidden");
+      document.getElementById("btnAsstHistory")?.setAttribute("aria-expanded", "false");
+    },
+    renderHistoryList() {
+      const host = document.getElementById("asstHistoryList");
+      if (!host) return;
+      if (!this.chats.length) {
+        host.innerHTML = `<p class="muted sm">No chats yet.</p>`;
+        return;
+      }
+      host.innerHTML = this.chats
+        .map(
+          (c) => `<div class="asst-hist-item ${c.id === this.activeId ? "active" : ""}" data-cid="${c.id}">
+            <button type="button" class="asst-hist-open">
+              <strong>${escapeHtml(c.title)}</strong>
+              <span class="muted sm">${escapeHtml((c.createdAt || "").slice(0, 16).replace("T", " "))}</span>
+            </button>
+            <button type="button" class="asst-hist-del" data-del="${c.id}" title="Delete chat" aria-label="Delete">✕</button>
+          </div>`
+        )
+        .join("");
+      host.querySelectorAll(".asst-hist-open").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const id = btn.closest("[data-cid]")?.dataset.cid;
+          this.activeId = id;
+          const chat = this.active();
+          if (chat) {
+            this.mode = chat.mode || "auto";
+            this.groundReportId = chat.groundReportId || "";
+            this.syncModeUI();
+          }
+          this.save();
+          this.hideHistory();
+          this.renderMessages();
+          this.setStatus();
+        });
+      });
+      host.querySelectorAll("[data-del]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const id = btn.dataset.del;
+          this.chats = this.chats.filter((c) => c.id !== id);
+          if (this.activeId === id) {
+            this.activeId = this.chats[0]?.id || null;
+            if (!this.activeId) this.newChat(true);
+          }
+          this.save();
+          this.renderHistoryList();
+          this.renderMessages();
+        });
+      });
+    },
+    renderMessages() {
+      const log = document.getElementById("chatLog");
+      if (!log) return;
+      const chat = this.active();
+      log.innerHTML = "";
+      if (!chat || !chat.messages.length) {
+        return;
+      }
+      chat.messages.forEach((m) => {
+        this.appendBubble(m.role, m.text, m.ai, false);
+      });
+      log.scrollTop = log.scrollHeight;
+    },
+    appendBubble(role, text, isAi, scroll = true) {
+      const log = document.getElementById("chatLog");
+      if (!log) return;
+      const d = document.createElement("div");
+      d.className = "chat-bubble " + (role === "user" ? "user" : "bot");
+      if (isAi) d.classList.add("ai-polished");
+      if (role === "bot") {
+        d.innerHTML = `<div class="md">${formatMarkdown(text)}</div>`;
+      } else {
+        d.textContent = text;
+      }
+      // action buttons inside bot messages for navigation cues
+      if (role === "bot" && /fixes|packet|verdict|settings/i.test(text)) {
+        const actions = document.createElement("div");
+        actions.className = "chat-actions";
+        [
+          ["Go to Fixes", "fixes"],
+          ["Go to Packet", "reops"],
+          ["Go to Verdict", "verdict"],
+        ].forEach(([label, scr]) => {
+          if (!new RegExp(scr === "reops" ? "packet|reops" : scr, "i").test(text) && scr !== "verdict")
+            return;
+          if (scr === "verdict" && !/verdict/i.test(text)) return;
+          if (scr === "fixes" && !/fix/i.test(text)) return;
+          if (scr === "reops" && !/packet|reops/i.test(text)) return;
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "btn ghost sm";
+          b.textContent = label;
+          b.addEventListener("click", () => {
+            if (scr === "reops") renderReops();
+            showScreen(scr);
+          });
+          actions.appendChild(b);
+        });
+        if (actions.children.length) d.appendChild(actions);
+      }
+      log.appendChild(d);
+      if (scroll) log.scrollTop = log.scrollHeight;
+    },
+    async handleSend(q) {
+      q = String(q || "").trim();
+      if (!q) return;
+      this.addMessage("user", q, false);
+      this.setStatus("Thinking…");
+
+      const mode = document.getElementById("asstMode")?.value || "auto";
+      this.mode = mode;
+      const groundReport = this.resolveGroundReport();
+      const ql = q.toLowerCase();
+
+      // Local tools: navigate without AI
+      if (/^(open|go to|show)\s+(fixes|fix)/i.test(q) || ql === "fixes") {
+        if (state.report || groundReport) {
+          if (groundReport && !state.report) {
+            state.report = groundReport;
+            renderReport(groundReport);
+          }
+          showScreen("fixes");
+          this.addMessage("bot", "Opened **Fixes** for you.", false);
+          this.setStatus();
+          return;
+        }
+      }
+
+      const faqReport = groundReport || state.report;
+      const localFaq = answerLocalFaq(ql, faqReport);
+
+      // Rich offline help when AI off
+      if (!aiEnabled()) {
+        const offline = localFaq || offlineHelp(q, faqReport, mode);
+        this.addMessage("bot", offline, false);
+        this.setStatus();
+        return;
+      }
+
+      const s = settingsPayload();
+      const reportForApi =
+        mode === "general" ? null : groundReport || (mode === "auto" ? state.report : null);
+      try {
+        const env = await fetch("/api/ai/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            apiKey: s.apiKey,
+            model: s.model,
+            forceModel: s.forceModel,
+            question: q,
+            mode,
+            groundNote: this.groundNote(reportForApi),
+            report: reportForApi || undefined,
+            faq: reportForApi?.assistantFaq || {},
+          }),
+        }).then((r) => r.json());
+        trackUsage(env);
+        if (env.error) {
+          this.addMessage("bot", localFaq || offlineHelp(q, faqReport, mode) + `\n\n_(AI error: ${env.error})_`, false);
+          this.setStatus("AI error");
+          return;
+        }
+        applyCommands(env.commands || []);
+        const replyCmd = (env.commands || []).find(
+          (c) => c.type === "set_ui_text" && (c.target === "assistant_reply" || c.text)
+        );
+        const text =
+          replyCmd?.text ||
+          state.uiText.assistant_reply ||
+          env.reasoning_short ||
+          localFaq ||
+          "I couldn’t format a full answer — try rephrasing, or open **Fixes** for your blockers.";
+        this.addMessage("bot", text, true);
+        // clear one-shot
+        delete state.uiText.assistant_reply;
+      } catch {
+        this.addMessage("bot", localFaq || "Chat request failed. Is the server running?", false);
+      }
+      this.setStatus();
+    },
+  };
+
+  function offlineHelp(q, report, mode) {
+    const ql = String(q).toLowerCase();
+    if (/how (do|to) use|getting started|i'?m new|help me start/.test(ql)) {
+      return [
+        "### How to use StudyGuard",
+        "1. Click **New check** and fill the study brief honestly.",
+        "2. Run **Run launch check**.",
+        "3. Read **Ship / Fix / Escalate** and the insights charts.",
+        "4. Open **Fixes**, work blockers, re-run if needed.",
+        "5. If Escalate, open **ReOps packet** and share it.",
+        "",
+        "Tip: use the **Demo** for a guided risky-launch walkthrough.",
+      ].join("\n");
+    }
+    if (/what should i do|next step|i don'?t know/.test(ql)) {
+      if (!report) {
+        return "Start with **New check** → fill the brief → run the check. If you’re unsure about a field, ask me “what is cool-down?” (or any term).";
+      }
+      return [
+        `Your last result: **${report.verdict}** (risk ${report.riskScore}/100).`,
+        report.verdict === "SHIP"
+          ? "You’re clear to launch with normal care. Seed-test invites if possible."
+          : report.verdict === "ESCALATE"
+            ? "Don’t send invites yet. Open **Fixes** for Critical items, then share the **ReOps packet**."
+            : "Open **Fixes**, clear High items first, then re-run the check.",
+        "",
+        "Turn on **AI** in Settings for longer free-form coaching.",
+      ].join("\n");
+    }
+    if (mode === "general" || !report) {
+      return "I can explain research-ops terms offline (cool-down, consent, panel, ReOps, incentive…). Enable **AI** in Settings for richer answers. Or run a check and switch mode to **Grounded**.";
+    }
+    return `You’re in **${report.verdict}** with risk **${report.riskScore}**. Ask about a specific fail title, or enable AI for a full plan.`;
+  }
+
+  /** Lightweight markdown → safe HTML for assistant bubbles */
+  function formatMarkdown(src) {
+    let s = escapeHtml(String(src ?? ""));
+    // code blocks
+    s = s.replace(/```([\s\S]*?)```/g, "<pre class='md-pre'><code>$1</code></pre>");
+    // headings
+    s = s.replace(/^### (.+)$/gm, "<h4 class='md-h'>$1</h4>");
+    s = s.replace(/^## (.+)$/gm, "<h3 class='md-h'>$1</h3>");
+    // bold / italic / code
+    s = s.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+    s = s.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+    s = s.replace(/`([^`]+)`/g, "<code class='md-code'>$1</code>");
+    // lists
+    s = s.replace(/(?:^|\n)- (.+)(?=\n|$)/g, "\n<li>$1</li>");
+    s = s.replace(/(?:^|\n)\d+\. (.+)(?=\n|$)/g, "\n<li>$1</li>");
+    s = s.replace(/(<li>[\s\S]*?<\/li>)/g, (m) => `<ul class="md-ul">${m}</ul>`);
+    s = s.replace(/<\/ul>\s*<ul class="md-ul">/g, "");
+    // paragraphs
+    s = s
+      .split(/\n{2,}/)
+      .map((block) => {
+        if (block.startsWith("<h") || block.startsWith("<ul") || block.startsWith("<pre")) return block;
+        return `<p>${block.replace(/\n/g, "<br/>")}</p>`;
+      })
+      .join("");
+    return s;
+  }
+
   function openAssistant() {
     const el = document.getElementById("assistant");
     if (!el) return;
@@ -269,12 +792,13 @@
     el.hidden = false;
     el.removeAttribute("hidden");
     el.setAttribute("aria-hidden", "false");
-    const log = document.getElementById("chatLog");
-    if (log && !log.children.length) {
-      appendChat(
-        "bot",
-        "Ask about cool-down, consent, Ship/Fix/Escalate, or your last check. With AI off, answers come from the system FAQ."
-      );
+    if (!Asst.chats.length) Asst.init();
+    else {
+      Asst.renderQuick();
+      Asst.syncModeUI();
+      Asst.renderMessages();
+      Asst.setStatus();
+      if (!Asst.active()?.messages?.length) Asst.pushWelcome();
     }
     document.getElementById("chatInput")?.focus();
   }
@@ -286,6 +810,12 @@
     el.hidden = true;
     el.setAttribute("hidden", "");
     el.setAttribute("aria-hidden", "true");
+    Asst.hideHistory();
+  }
+
+  // legacy alias used elsewhere
+  function appendChat(role, text, ai) {
+    Asst.addMessage(role, text, ai);
   }
 
   function formToBrief(form) {
@@ -1598,60 +2128,17 @@
 
     document.getElementById("chatForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const q = ($("#chatInput")?.value || "").trim();
+      const input = document.getElementById("chatInput");
+      const q = (input?.value || "").trim();
       if (!q) return;
-      $("#chatInput").value = "";
-      appendChat("user", q);
-
-      const ql = q.toLowerCase();
-      const localFaq = answerLocalFaq(ql, state.report);
-      if (localFaq && !aiEnabled()) {
-        appendChat("bot", localFaq);
-        return;
-      }
-      if (!aiEnabled()) {
-        appendChat(
-          "bot",
-          localFaq ||
-            "Try asking about cool-down, consent, Ship, Fix, Escalate, or risk score. Or turn on AI in Settings for free-form answers."
-        );
-        return;
-      }
-
-      const s = settingsPayload();
+      if (input) input.value = "";
+      const sendBtn = document.getElementById("btnAsstSend");
+      if (sendBtn) sendBtn.disabled = true;
       try {
-        const env = await fetch("/api/ai/chat", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            apiKey: s.apiKey,
-            model: s.model,
-            forceModel: s.forceModel,
-            question: q,
-            report: state.report,
-            faq: state.report?.assistantFaq || {},
-          }),
-        }).then((r) => r.json());
-        trackUsage(env);
-        if (env.error) {
-          appendChat("bot", localFaq || "AI error: " + env.error);
-          return;
-        }
-        const replyCmd = (env.commands || []).find(
-          (c) => c.type === "set_ui_text" && (c.target === "assistant_reply" || c.text)
-        );
-        if (replyCmd?.text) {
-          appendChat("bot", replyCmd.text, true);
-        } else {
-          applyCommands(env.commands || []);
-          if (state.uiText.assistant_reply) {
-            appendChat("bot", state.uiText.assistant_reply, true);
-          } else {
-            appendChat("bot", env.reasoning_short || localFaq || "See the Fixes screen for your blockers.");
-          }
-        }
-      } catch {
-        appendChat("bot", localFaq || "Chat request failed. Is the server running?");
+        await Asst.handleSend(q);
+      } finally {
+        if (sendBtn) sendBtn.disabled = false;
+        input?.focus();
       }
     });
 
@@ -1684,6 +2171,7 @@
     // Ensure assistant starts closed
     closeAssistant();
     bind();
+    Asst.init();
     await loadModels();
     syncSettingsUI();
     // Hide all non-home screens cleanly
