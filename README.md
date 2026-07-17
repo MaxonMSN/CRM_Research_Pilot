@@ -1,3 +1,13 @@
+---
+title: StudyGuard
+emoji: 🛡️
+colorFrom: green
+colorTo: yellow
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # StudyGuard
 
 **Launch research without burning the panel.**

@@ -3,3 +3,7 @@
 .gitignore
 .DS_Store
 launchpilot
+studyguard
+**/*_test.go
+**/testdata
+.env

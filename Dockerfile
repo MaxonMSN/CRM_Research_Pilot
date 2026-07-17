@@ -1,9 +1,11 @@
-FROM golang:1.22-alpine AS build
+# Hugging Face Spaces (Docker SDK) — free CPU, port 7860
+FROM golang:1.25-alpine AS build
 WORKDIR /src
 COPY go.mod ./
 COPY main.go ./
 COPY engine ./engine
 COPY ai ./ai
+COPY export ./export
 COPY web ./web
 COPY data ./data
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /out/launchpilot .
