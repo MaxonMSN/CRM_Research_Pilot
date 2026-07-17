@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,560;9..144,700&family=IBM+Plex+Mono:wght@500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/style.css?v=17" />
+  <link rel="stylesheet" href="/static/style.css?v=19" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%235B9A8B'/%3E%3Cpath d='M8 17l5 5 11-12' fill='none' stroke='%23EEF2F6' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
 </head>
 <body>
@@ -81,6 +81,19 @@
     </aside>
 
     <div class="main-wrap">
+      <nav class="report-hub" id="reportHub" hidden aria-hidden="true" aria-label="Report sections">
+        <div class="hub-meta">
+          <span class="hub-verdict" data-hub-verdict>—</span>
+          <span class="mono muted sm" data-hub-risk>risk —</span>
+        </div>
+        <div class="hub-links" role="navigation">
+          <button type="button" class="hub-btn" data-hub-go="verdict">Verdict</button>
+          <button type="button" class="hub-btn" data-hub-go="insights">Insights</button>
+          <button type="button" class="hub-btn" data-hub-go="fixes">Fixes</button>
+          <button type="button" class="hub-btn" data-hub-go="reops">Packet</button>
+        </div>
+        <span class="hub-keys muted sm" title="Keyboard shortcuts">Keys 1·2·3</span>
+      </nav>
       <header class="topbar">
         <button type="button" class="icon-only mobile-only" id="btnMenu" aria-label="Open menu">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
@@ -292,44 +305,82 @@
 
         <!-- VERDICT -->
         <section class="screen hidden" id="screen-verdict" data-screen="verdict">
-          <div class="bento" id="verdictBento">
-            <article class="glass tile verdict-tile" id="verdictTile">
-              <span class="badge system">System rules</span>
-              <p class="eyebrow" id="verdictEyebrow">Launch decision</p>
-              <h1 class="display verdict-word" id="verdictWord">—</h1>
-              <p class="ai-text" id="verdictBlurb"></p>
-              <div class="reason-chips" id="reasonChips"></div>
-            </article>
-            <article class="glass tile risk-tile">
-              <span class="badge system">Risk</span>
-              <div class="risk-ring-wrap">
-                <svg class="risk-ring" viewBox="0 0 120 120" aria-hidden="true">
-                  <circle class="track" cx="60" cy="60" r="52" />
-                  <circle class="value" id="riskArc" cx="60" cy="60" r="52" />
-                </svg>
-                <div class="risk-num">
-                  <span class="mono" id="riskScore">0</span>
-                  <small>/100</small>
+          <div class="verdict-layout" id="verdictBento">
+            <div class="bento bento-top">
+              <article class="glass tile verdict-tile reveal" id="verdictTile">
+                <span class="badge system">System rules</span>
+                <p class="eyebrow" id="verdictEyebrow">Launch decision</p>
+                <h1 class="display verdict-word" id="verdictWord">—</h1>
+                <p class="ai-text" id="verdictBlurb"></p>
+                <div class="reason-chips" id="reasonChips"></div>
+              </article>
+              <article class="glass tile risk-tile reveal delay-1">
+                <span class="badge system">Risk</span>
+                <div class="risk-ring-wrap">
+                  <svg class="risk-ring" viewBox="0 0 120 120" aria-hidden="true">
+                    <circle class="track" cx="60" cy="60" r="52" />
+                    <circle class="value" id="riskArc" cx="60" cy="60" r="52" />
+                  </svg>
+                  <div class="risk-num">
+                    <span class="mono" id="riskScore">0</span>
+                    <small>/100</small>
+                  </div>
                 </div>
-              </div>
-              <p class="muted sm">Confidence <span class="mono" id="confidence">—</span></p>
-            </article>
-            <article class="glass tile impact-tile">
-              <span class="badge system">Estimates</span>
-              <ul class="stat-list" id="impactList"></ul>
-            </article>
-            <div class="tile actions-tile">
+                <div class="conf-bar-wrap">
+                  <span class="muted sm">Confidence</span>
+                  <div class="conf-bar"><i id="confBarFill"></i></div>
+                  <span class="mono sm" id="confidence">—</span>
+                </div>
+              </article>
+              <article class="glass tile impact-tile reveal delay-2">
+                <span class="badge system">Snapshot</span>
+                <ul class="stat-list" id="impactList"></ul>
+              </article>
+            </div>
+
+            <div class="bento bento-insights" id="insightAnchor">
+              <article class="glass tile chart-tile reveal delay-2">
+                <div class="tile-head">
+                  <h2>Severity mix</h2>
+                  <span class="muted sm">Weight share of fails</span>
+                </div>
+                <div class="sev-stack" id="sevStack" aria-label="Severity breakdown"></div>
+                <div class="sev-legend" id="sevLegend"></div>
+                <p class="chart-note muted sm">Bar width ∝ check weight (Critical 35 · High 18 · Medium 10 · Low 4)</p>
+              </article>
+              <article class="glass tile chart-tile reveal delay-3">
+                <div class="tile-head">
+                  <h2>Risk by area</h2>
+                  <span class="muted sm">Relative fail weight</span>
+                </div>
+                <div class="cat-bars" id="catBars" aria-label="Category risk bars"></div>
+                <p class="chart-note muted sm">Longest bar = weakest area (fix here first)</p>
+              </article>
+              <article class="glass tile insight-tile reveal delay-3">
+                <div class="tile-head">
+                  <h2>Insights</h2>
+                  <span class="muted sm">Click → open related fixes</span>
+                </div>
+                <ul class="insight-list" id="insightList"></ul>
+              </article>
+            </div>
+
+            <div class="tile actions-tile glass reveal delay-4">
               <button type="button" class="btn primary" id="btnToFixes">See fixes</button>
               <button type="button" class="btn ghost" id="btnToBrief">ReOps packet</button>
-              <button type="button" class="btn ghost" id="btnDeepAssist" title="AI writes a plan and notes on each blocker — does not change the verdict">Deep assist</button>
+              <button type="button" class="btn ghost" id="btnDeepAssist" title="AI plan + notes — does not change verdict">Deep assist</button>
               <button type="button" class="btn ghost" id="btnRerun">Edit brief</button>
+              <button type="button" class="btn ghost" id="btnCopyInsights">Copy insights</button>
+              <button type="button" class="btn ghost" id="btnDownloadInsights">Insights .md</button>
+              <button type="button" class="btn ghost" id="btnFocusWeakest">Focus weakest area</button>
             </div>
-            <article class="glass tile deep-assist-tile" id="deepAssistPanel" hidden>
+
+            <article class="glass tile deep-assist-tile reveal" id="deepAssistPanel" hidden>
               <div class="deep-assist-head">
                 <span class="badge ai">AI wording</span>
                 <strong>Deep assist plan</strong>
               </div>
-              <p class="muted sm deep-assist-hint">Optional AI explanation of what to do next. Verdict and risk scores stay from system rules.</p>
+              <p class="muted sm deep-assist-hint">Optional AI next steps. Verdict and risk stay from system rules.</p>
               <div class="deep-assist-body ai-text ai-polished" id="deepAssistBody"></div>
               <button type="button" class="btn ghost sm" id="btnDeepToFixes">See AI notes on each fix →</button>
             </article>
@@ -338,17 +389,31 @@
 
         <!-- FIXES -->
         <section class="screen hidden" id="screen-fixes" data-screen="fixes">
-          <div class="screen-head">
-            <h1>Checklist & fixes</h1>
-            <p class="muted ai-text" id="fixIntro">Fix these before launch — or escalate with the packet.</p>
+          <div class="screen-head fixes-head">
+            <div>
+              <h1>Checklist & fixes</h1>
+              <p class="muted ai-text" id="fixIntro">Fix these before launch — or escalate with the packet.</p>
+            </div>
+            <div class="fix-progress glass" id="fixProgress" aria-live="polite">
+              <span class="muted sm">Local progress</span>
+              <strong class="mono" id="fixProgressLabel">0 / 0</strong>
+              <div class="fix-progress-bar"><i id="fixProgressFill"></i></div>
+            </div>
           </div>
           <div class="glass deep-assist-banner" id="deepAssistBanner" hidden>
             <span class="badge ai">Deep assist</span>
             <span>Yellow <strong>AI</strong> boxes under each blocker are Deep assist notes. Order may be re-prioritized.</span>
           </div>
-          <div class="fix-toolbar">
-            <button type="button" class="btn ghost sm" id="btnShowAllChecks">Show all checks</button>
-            <button type="button" class="btn ghost sm" id="btnBackVerdict">Back to verdict</button>
+          <div class="tools-bar glass" id="fixTools">
+            <div class="filter-chips" id="sevFilters" role="group" aria-label="Filter by severity"></div>
+            <div class="filter-chips" id="catFilters" role="group" aria-label="Filter by category"></div>
+            <div class="filter-chips" id="ownerFilters" role="group" aria-label="Filter by owner"></div>
+            <div class="fix-toolbar-actions">
+              <button type="button" class="btn ghost sm" id="btnSortWeight" aria-pressed="false">Sort by weight</button>
+              <button type="button" class="btn ghost sm" id="btnShowAllChecks">Show all checks</button>
+              <button type="button" class="btn ghost sm" id="btnExpandAll">Expand all</button>
+              <button type="button" class="btn ghost sm" id="btnBackVerdict">Back to verdict</button>
+            </div>
           </div>
           <div class="check-list" id="checkList"></div>
         </section>
@@ -495,7 +560,7 @@
 
   <div class="toast-host" id="toastHost" aria-live="polite"></div>
 
-  <script src="/static/app.js?v=17" defer></script>
-  <script src="/static/demo.js?v=17" defer></script>
+  <script src="/static/app.js?v=19" defer></script>
+  <script src="/static/demo.js?v=19" defer></script>
 </body>
 </html>

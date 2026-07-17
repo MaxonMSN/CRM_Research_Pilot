@@ -22,6 +22,15 @@
     annotations: {},
     uiText: {},
     models: [],
+    fixFilterSev: "all",
+    fixFilterCat: "all",
+    fixFilterOwner: "all",
+    fixedLocal: {}, // checkId -> bool (client-only progress)
+    expandAll: false,
+    sortByWeight: false,
+    lastInsightsText: "",
+    lastInsightsLines: [],
+    motionToken: 0,
   };
 
   const $ = (sel, el = document) => el.querySelector(sel);
@@ -29,12 +38,92 @@
 
   function toast(msg) {
     const host = $("#toastHost");
+    if (!host) {
+      console.info(msg);
+      return;
+    }
     const t = document.createElement("div");
     t.className = "toast";
     t.textContent = msg;
     host.appendChild(t);
     setTimeout(() => t.remove(), 4000);
   }
+
+  /** Clipboard with fallback — fixes Copy insights on non-secure / blocked clipboard */
+  async function copyText(text) {
+    const str = String(text ?? "");
+    if (!str.trim()) return { ok: false, error: "empty" };
+    // Prefer async clipboard when available (secure contexts)
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        await navigator.clipboard.writeText(str);
+        return { ok: true };
+      } catch (_) {
+        /* fall through */
+      }
+    }
+    // Fallback: temporary textarea + execCommand
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = str;
+      ta.setAttribute("readonly", "");
+      ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0;";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      ta.setSelectionRange(0, str.length);
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok ? { ok: true } : { ok: false, error: "execCommand" };
+    } catch (e) {
+      return { ok: false, error: String(e && e.message ? e.message : e) };
+    }
+  }
+
+  // —— Math motion (easing-based RAF) — valuable: counters track real report numbers ——
+  const Motion = {
+    prefersReduced() {
+      return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    },
+    // easeOutExpo — snappy futuristic settle
+    easeOutExpo(t) {
+      return t >= 1 ? 1 : 1 - Math.pow(2, -10 * t);
+    },
+    easeOutCubic(t) {
+      return 1 - Math.pow(1 - t, 3);
+    },
+    // smoothstep for soft organic blends
+    smoothstep(t) {
+      t = Math.max(0, Math.min(1, t));
+      return t * t * (3 - 2 * t);
+    },
+    animate({ from = 0, to = 1, duration = 900, ease = "expo", onUpdate, onDone }) {
+      if (Motion.prefersReduced()) {
+        onUpdate && onUpdate(to, 1);
+        onDone && onDone();
+        return () => {};
+      }
+      const easeFn =
+        ease === "cubic" ? Motion.easeOutCubic : ease === "smooth" ? Motion.smoothstep : Motion.easeOutExpo;
+      const t0 = performance.now();
+      let raf = 0;
+      let cancelled = false;
+      const frame = (now) => {
+        if (cancelled) return;
+        const t = Math.min(1, (now - t0) / duration);
+        const e = easeFn(t);
+        const v = from + (to - from) * e;
+        onUpdate && onUpdate(v, e);
+        if (t < 1) raf = requestAnimationFrame(frame);
+        else onDone && onDone();
+      };
+      raf = requestAnimationFrame(frame);
+      return () => {
+        cancelled = true;
+        cancelAnimationFrame(raf);
+      };
+    },
+  };
 
   function loadUsage() {
     try {
@@ -112,6 +201,65 @@
     document.querySelector(`.nav-btn[data-nav="${nav}"]`)?.classList.add("active");
     document.getElementById("sidebar")?.classList.remove("open");
     window.scrollTo({ top: 0, behavior: "instant" in window ? "instant" : "auto" });
+    updateReportHub(name);
+  }
+
+  function updateReportHub(screenName) {
+    const hub = document.getElementById("reportHub");
+    if (!hub) return;
+    const has = !!state.report;
+    hub.hidden = !has;
+    hub.setAttribute("aria-hidden", has ? "false" : "true");
+    if (!has) return;
+    const v = state.report.verdict || "—";
+    const risk = state.report.riskScore ?? "—";
+    const badge = hub.querySelector("[data-hub-verdict]");
+    if (badge) {
+      badge.textContent = v;
+      badge.className = "hub-verdict v-" + String(v).toLowerCase();
+    }
+    const riskEl = hub.querySelector("[data-hub-risk]");
+    if (riskEl) riskEl.textContent = "risk " + risk;
+    hub.querySelectorAll("[data-hub-go]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.hubGo === screenName);
+    });
+  }
+
+  function buildInsightsText(r, insights) {
+    return [
+      `StudyGuard insights — ${r.brief?.studyName || "study"}`,
+      `Verdict: ${r.verdict} · Risk ${r.riskScore}/100 · Confidence ${Math.round((r.confidence || 0) * 100)}%`,
+      `Failed checks: ${r.impact?.checksFailed ?? "—"} · Passed: ${r.impact?.checksPassed ?? "—"}`,
+      "",
+      "Top reasons:",
+      ...(r.topReasons || []).map((x) => "• " + x),
+      "",
+      "Insights:",
+      ...insights.map((x) => `• [${x.tag}] ${x.text}`),
+      r.impact?.estIncentiveAtRiskUsd > 0
+        ? `\nIncentive at risk (est.): $${Math.round(r.impact.estIncentiveAtRiskUsd)}`
+        : "",
+    ].filter((line, i, arr) => !(line === "" && arr[i - 1] === ""));
+  }
+
+  async function copyInsightsNow() {
+    const r = state.report;
+    if (!r) {
+      toast("Run a study check first");
+      return;
+    }
+    let text = state.lastInsightsText;
+    if (!text) {
+      const sevs = severityBreakdown(r.checks);
+      const cats = categoryBreakdown(r.checks);
+      const failed = (r.checks || []).filter((c) => !c.pass);
+      const insights = buildInsights(r, sevs, cats, failed);
+      text = buildInsightsText(r, insights).join("\n");
+      state.lastInsightsText = text;
+    }
+    const res = await copyText(text);
+    if (res.ok) toast("Insights copied");
+    else toast("Copy blocked — select text in the insights panel or try HTTPS/localhost");
   }
 
   function openAssistant() {
@@ -255,6 +403,9 @@
     ]);
 
     state.report = res;
+    state.fixedLocal = {};
+    state.fixFilterSev = "all";
+    state.fixFilterCat = "all";
     pushHistory(res);
     renderReport(res);
     showScreen("verdict");
@@ -297,30 +448,338 @@
     });
 
     const score = r.riskScore || 0;
-    $("#riskScore").textContent = score;
-    $("#confidence").textContent = r.confidence != null ? Math.round(r.confidence * 100) + "%" : "—";
+    const confPct = r.confidence != null ? Math.round(r.confidence * 100) : 0;
+    state.motionToken += 1;
+    const tok = state.motionToken;
+
+    // Risk number: easeOutExpo count-up (real score)
+    const riskEl = $("#riskScore");
+    if (riskEl) {
+      Motion.animate({
+        from: 0,
+        to: score,
+        duration: 1100,
+        ease: "expo",
+        onUpdate: (v) => {
+          if (tok !== state.motionToken) return;
+          riskEl.textContent = String(Math.round(v));
+        },
+      });
+    }
+    $("#confidence").textContent = r.confidence != null ? confPct + "%" : "—";
+    const confFill = $("#confBarFill");
+    if (confFill) {
+      confFill.style.width = "0%";
+      Motion.animate({
+        from: 0,
+        to: confPct,
+        duration: 1000,
+        ease: "cubic",
+        onUpdate: (v) => {
+          if (tok !== state.motionToken) return;
+          confFill.style.width = v + "%";
+        },
+      });
+    }
+    // Risk ring: dashoffset via same easing (circumference maps score→progress)
     const circ = 2 * Math.PI * 52;
     const arc = $("#riskArc");
-    const offset = circ - (Math.min(100, score) / 100) * circ;
-    arc.style.strokeDasharray = String(circ);
-    arc.style.strokeDashoffset = String(offset);
-    arc.style.stroke = score >= 60 ? "var(--escalate)" : score > 25 ? "var(--fix)" : "var(--ship)";
+    if (arc) {
+      arc.style.strokeDasharray = String(circ);
+      arc.style.strokeDashoffset = String(circ);
+      arc.style.stroke = score >= 60 ? "var(--escalate)" : score > 25 ? "var(--fix)" : "var(--ship)";
+      Motion.animate({
+        from: 0,
+        to: Math.min(100, score) / 100,
+        duration: 1200,
+        ease: "expo",
+        onUpdate: (p) => {
+          if (tok !== state.motionToken) return;
+          arc.style.strokeDashoffset = String(circ * (1 - p));
+        },
+      });
+    }
 
     const imp = r.impact || {};
+    const passed = imp.checksPassed ?? 0;
+    const failed = imp.checksFailed ?? 0;
+    const total = passed + failed || 1;
     $("#impactList").innerHTML = `
-      <li><span>Checks passed</span><strong>${imp.checksPassed ?? "—"}</strong></li>
-      <li><span>Checks failed</span><strong>${imp.checksFailed ?? "—"}</strong></li>
+      <li><span>Checks passed</span><strong>${passed}</strong></li>
+      <li><span>Checks failed</span><strong>${failed}</strong></li>
+      <li class="stat-bar-row"><span>Pass rate</span>
+        <div class="mini-bar"><i style="width:${Math.round((passed / total) * 100)}%"></i></div>
+        <strong>${Math.round((passed / total) * 100)}%</strong></li>
       <li><span>Est. ReOps mins if SHIP</span><strong>${imp.estReopsMinutesIfShip ?? "—"}</strong></li>
       <li><span>Incentive at risk (est.)</span><strong>$${Number(imp.estIncentiveAtRiskUsd || 0).toFixed(0)}</strong></li>
       <li><span></span><strong style="font-family:var(--font);font-size:0.75rem;color:var(--text-2)">${imp.label || "estimates"}</strong></li>
     `;
 
-    $("#fixIntro").textContent = state.uiText.fix_intro || "Address blockers before send — local checkboxes do not re-score until you re-run.";
+    $("#fixIntro").textContent = state.uiText.fix_intro || "Mark items done locally as you work — re-run the check to update the official verdict.";
     $("#fixIntro").classList.toggle("ai-polished", !!state.uiText.fix_intro);
 
+    renderInsightCharts(r);
     renderDeepAssistPanels();
+    buildFixFilters(r);
     renderChecks();
     renderReops();
+    // stagger reveal
+    $$("#verdictBento .reveal").forEach((el, i) => {
+      el.classList.remove("in");
+      setTimeout(() => el.classList.add("in"), 40 + i * 55);
+    });
+  }
+
+  function severityBreakdown(checks) {
+    const sevs = { Critical: 0, High: 0, Medium: 0, Low: 0 };
+    (checks || []).forEach((c) => {
+      if (!c.pass && sevs[c.severity] != null) sevs[c.severity] += c.weight || 1;
+    });
+    return sevs;
+  }
+
+  function categoryBreakdown(checks) {
+    const map = {};
+    (checks || []).forEach((c) => {
+      if (c.pass) return;
+      const k = c.category || "other";
+      map[k] = (map[k] || 0) + (c.weight || 1);
+    });
+    return Object.entries(map).sort((a, b) => b[1] - a[1]);
+  }
+
+  function renderInsightCharts(r) {
+    const failed = (r.checks || []).filter((c) => !c.pass);
+    const sevs = severityBreakdown(r.checks);
+    const totalW = Object.values(sevs).reduce((a, b) => a + b, 0) || 1;
+    const colors = {
+      Critical: "var(--escalate)",
+      High: "var(--fix)",
+      Medium: "var(--warm)",
+      Low: "var(--text-2)",
+    };
+    const stack = $("#sevStack");
+    const legend = $("#sevLegend");
+    if (stack) {
+      stack.innerHTML = "";
+      ["Critical", "High", "Medium", "Low"].forEach((s, i) => {
+        const pct = (sevs[s] / totalW) * 100;
+        if (pct <= 0) return;
+        const seg = document.createElement("div");
+        seg.className = "sev-seg";
+        seg.style.flex = String(Math.max(pct, 2));
+        seg.style.background = colors[s];
+        seg.style.animationDelay = i * 80 + "ms";
+        seg.title = `${s}: ${sevs[s].toFixed(0)} weight (${Math.round(pct)}%)`;
+        stack.appendChild(seg);
+      });
+      if (!stack.children.length) {
+        stack.innerHTML = `<div class="sev-seg sev-empty" title="No fails">All clear</div>`;
+      }
+    }
+    if (legend) {
+      legend.innerHTML = ["Critical", "High", "Medium", "Low"]
+        .map(
+          (s) =>
+            `<span class="leg"><i style="background:${colors[s]}"></i>${s} <b class="mono">${sevs[s] ? Math.round(sevs[s]) : 0}</b></span>`
+        )
+        .join("");
+    }
+
+    const cats = categoryBreakdown(r.checks);
+    const catHost = $("#catBars");
+    if (catHost) {
+      const max = cats[0]?.[1] || 1;
+      if (!cats.length) {
+        catHost.innerHTML = `<p class="muted sm">No failed areas — launch looks clean.</p>`;
+      } else {
+        catHost.innerHTML = cats
+          .map(([name, w], i) => {
+            const pct = Math.round((w / max) * 100);
+            return `<div class="cat-row" style="--d:${i * 60}ms">
+              <span class="cat-name">${escapeHtml(name)}</span>
+              <div class="cat-track"><i data-target="${pct}" style="width:0%"></i></div>
+              <span class="mono cat-val" data-cat-val>${Math.round(w)}</span>
+            </div>`;
+          })
+          .join("");
+      }
+    }
+
+    const insights = buildInsights(r, sevs, cats, failed);
+    state.lastInsightsLines = insights;
+    state.lastInsightsText = buildInsightsText(r, insights).join("\n");
+    const il = $("#insightList");
+    if (il) {
+      il.innerHTML = insights
+        .map((x, i) => {
+          const jump = x.cat
+            ? ` data-jump-cat="${escapeHtml(x.cat)}"`
+            : x.tag === "Critical"
+              ? ` data-jump-sev="Critical"`
+              : "";
+          return `<li class="insight-item" style="animation-delay:${i * 70}ms"${jump} tabindex="0" role="button">
+            <span class="insight-tag">${escapeHtml(x.tag)}</span>
+            <span>${escapeHtml(x.text)}</span>
+            ${jump ? `<span class="insight-go muted sm">Open fixes →</span>` : ""}
+          </li>`;
+        })
+        .join("");
+      il.querySelectorAll("[data-jump-cat], [data-jump-sev]").forEach((el) => {
+        const go = () => {
+          if (el.dataset.jumpCat) state.fixFilterCat = el.dataset.jumpCat;
+          if (el.dataset.jumpSev) state.fixFilterSev = el.dataset.jumpSev;
+          showScreen("fixes");
+          buildFixFilters(r);
+          renderChecks();
+        };
+        el.addEventListener("click", go);
+        el.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            go();
+          }
+        });
+      });
+    }
+    // Animate category bars with cubic ease (width 0→target) — encodes relative risk weight
+    const catHost2 = $("#catBars");
+    if (catHost2) {
+      catHost2.querySelectorAll(".cat-track i").forEach((el, i) => {
+        const target = parseFloat(el.getAttribute("data-target")) || 0;
+        el.style.width = "0%";
+        setTimeout(() => {
+          Motion.animate({
+            from: 0,
+            to: target,
+            duration: 900 + i * 80,
+            ease: "cubic",
+            onUpdate: (v) => {
+              el.style.width = v + "%";
+            },
+          });
+        }, 40 + i * 50);
+      });
+    }
+  }
+
+  function buildInsights(r, sevs, cats, failed) {
+    const out = [];
+    const v = r.verdict;
+    if (v === "SHIP") {
+      out.push({ tag: "Ready", text: "No critical launch blockers. Proceed with normal care and a quick seed test of invites." });
+    } else if (v === "ESCALATE") {
+      out.push({ tag: "Stop", text: "Do not send invites yet. Share the ReOps packet and clear Critical items first." });
+    } else {
+      out.push({ tag: "Repair", text: "Launch is close but not safe. Work High items, then re-run the check." });
+    }
+    if (sevs.Critical > 0) {
+      out.push({ tag: "Critical", text: `Critical weight ${Math.round(sevs.Critical)} — usually consent or cool-down. These block Ship by design.` });
+    }
+    if (cats[0]) {
+      out.push({
+        tag: "Focus",
+        cat: cats[0][0],
+        text: `Weakest area: “${cats[0][0]}” (weight ${Math.round(cats[0][1])}). Fix this category first for the biggest risk drop.`,
+      });
+    }
+    const legal = failed.filter((c) => c.category === "legal" || c.category === "trust");
+    if (legal.length) {
+      out.push({
+        tag: "Trust",
+        cat: legal[0].category,
+        text: `${legal.length} legal/trust issue(s). Involve Legal before any recording or AI on participant data.`,
+      });
+    }
+    const panel = failed.filter((c) => c.category === "panel");
+    if (panel.length) {
+      out.push({
+        tag: "Panel",
+        cat: "panel",
+        text: `${panel.length} panel-safety issue(s). Over-contact now costs response rates later.`,
+      });
+    }
+    if (r.impact?.estIncentiveAtRiskUsd > 0) {
+      out.push({
+        tag: "Budget",
+        text: `~$${Math.round(r.impact.estIncentiveAtRiskUsd)} incentive at risk if you launch with current panel/budget fails.`,
+      });
+    }
+    if (out.length < 3) {
+      out.push({ tag: "Next", text: "Open Fixes, mark items done as you work, then re-run for an updated verdict." });
+    }
+    return out.slice(0, 5);
+  }
+
+  function buildFixFilters(r) {
+    const sevs = ["all", "Critical", "High", "Medium", "Low"];
+    const sevHost = $("#sevFilters");
+    if (sevHost) {
+      sevHost.innerHTML = sevs
+        .map(
+          (s) =>
+            `<button type="button" class="chip-btn ${state.fixFilterSev === s ? "active" : ""}" data-sev="${s}">${s === "all" ? "All severity" : s}</button>`
+        )
+        .join("");
+      sevHost.querySelectorAll("[data-sev]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.fixFilterSev = btn.dataset.sev;
+          buildFixFilters(r);
+          renderChecks();
+        });
+      });
+    }
+    const cats = ["all", ...new Set((r.checks || []).map((c) => c.category).filter(Boolean))];
+    const catHost = $("#catFilters");
+    if (catHost) {
+      catHost.innerHTML = cats
+        .map(
+          (c) =>
+            `<button type="button" class="chip-btn ${state.fixFilterCat === c ? "active" : ""}" data-cat="${c}">${c === "all" ? "All areas" : c}</button>`
+        )
+        .join("");
+      catHost.querySelectorAll("[data-cat]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.fixFilterCat = btn.dataset.cat;
+          buildFixFilters(r);
+          renderChecks();
+        });
+      });
+    }
+    const owners = ["all", ...new Set((r.failedChecks || []).map((c) => c.ownerHint).filter(Boolean))];
+    const ownHost = $("#ownerFilters");
+    if (ownHost) {
+      ownHost.innerHTML = owners
+        .map(
+          (o) =>
+            `<button type="button" class="chip-btn ${state.fixFilterOwner === o ? "active" : ""}" data-owner="${o}">${o === "all" ? "All owners" : o}</button>`
+        )
+        .join("");
+      ownHost.querySelectorAll("[data-owner]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.fixFilterOwner = btn.dataset.owner;
+          buildFixFilters(r);
+          renderChecks();
+        });
+      });
+    }
+    const sortBtn = $("#btnSortWeight");
+    if (sortBtn) {
+      sortBtn.classList.toggle("active", state.sortByWeight);
+      sortBtn.setAttribute("aria-pressed", state.sortByWeight ? "true" : "false");
+    }
+  }
+
+  function updateFixProgress(failedCount) {
+    const ids = Object.keys(state.fixedLocal).filter((id) => state.fixedLocal[id]);
+    // only count fails present in current report
+    const failIds = new Set((state.report?.failedChecks || []).map((c) => c.id));
+    const done = ids.filter((id) => failIds.has(id)).length;
+    const total = failedCount || failIds.size || 0;
+    const label = $("#fixProgressLabel");
+    const fill = $("#fixProgressFill");
+    if (label) label.textContent = `${done} / ${total}`;
+    if (fill) fill.style.width = total ? Math.round((done / total) * 100) + "%" : "0%";
   }
 
   function defaultBlurb(r) {
@@ -334,39 +793,88 @@
     if (!r) return;
     const list = $("#checkList");
     list.innerHTML = "";
-    let checks = state.showAllChecks ? r.checks || [] : r.failedChecks || [];
-    if (!checks.length && state.showAllChecks) checks = r.checks || [];
-    if (!checks.length) {
-      list.innerHTML = `<div class="glass empty-state"><div class="lamp">✦</div><p>No failed checks — looking clean.</p></div>`;
-      return;
+    let checks = state.showAllChecks ? [...(r.checks || [])] : [...(r.failedChecks || [])];
+    if (!checks.length && state.showAllChecks) checks = [...(r.checks || [])];
+
+    if (state.fixFilterSev !== "all") {
+      checks = checks.filter((c) => c.pass || c.severity === state.fixFilterSev);
     }
-    // priority order override
-    if (state.uiText.priority_ids?.length) {
+    if (state.fixFilterCat !== "all") {
+      checks = checks.filter((c) => c.category === state.fixFilterCat);
+    }
+
+    if (state.fixFilterOwner !== "all") {
+      checks = checks.filter((c) => (c.ownerHint || "") === state.fixFilterOwner);
+    }
+
+    if (state.sortByWeight) {
+      checks.sort((a, b) => (b.weight || 0) - (a.weight || 0));
+    } else if (state.uiText.priority_ids?.length) {
       const order = state.uiText.priority_ids;
-      checks = [...checks].sort((a, b) => {
+      checks.sort((a, b) => {
         const ia = order.indexOf(a.id);
         const ib = order.indexOf(b.id);
         return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
       });
     }
-    checks.forEach((c) => {
+
+    const failTotal = (r.failedChecks || []).length;
+    updateFixProgress(failTotal);
+
+    if (!checks.length) {
+      list.innerHTML = `<div class="glass empty-state"><div class="lamp">✦</div><p>No checks match this filter — try All severity / All areas.</p></div>`;
+      return;
+    }
+
+    checks.forEach((c, idx) => {
       const card = document.createElement("article");
-      card.className = `glass check-card ${c.pass ? "pass" : c.severity}`;
+      const done = !!state.fixedLocal[c.id];
+      card.className = `glass check-card ${c.pass ? "pass" : c.severity} ${done ? "is-done" : ""} reveal-card`;
+      card.style.animationDelay = idx * 40 + "ms";
       const ann = state.annotations[c.id];
+      const open = state.expandAll ? "open" : idx < 3 ? "open" : "";
       card.innerHTML = `
         <div class="check-head">
+          ${
+            c.pass
+              ? ""
+              : `<label class="fix-done" title="Mark done locally"><input type="checkbox" data-fix-id="${escapeHtml(c.id)}" ${done ? "checked" : ""}/> <span>Done</span></label>`
+          }
           <span class="sev ${c.severity}">${c.pass ? "Pass" : c.severity}</span>
           <h3>${escapeHtml(c.title)}</h3>
+          <button type="button" class="icon-only check-toggle" aria-label="Expand" data-toggle>${state.expandAll || idx < 3 ? "−" : "+"}</button>
         </div>
-        <p>${escapeHtml(c.reason)}</p>
-        ${c.pass ? "" : `<p class="fix"><strong>Fix:</strong> ${escapeHtml(c.fix)}</p>`}
-        <div class="check-meta">
-          <span>${escapeHtml(c.category)}</span>
-          <span>Owner: ${escapeHtml(c.ownerHint || "—")}</span>
-          <span>Effort: ${escapeHtml(c.effort || "—")}</span>
+        <div class="check-body ${open}">
+          <p>${escapeHtml(c.reason)}</p>
+          ${c.pass ? "" : `<p class="fix"><strong>Fix:</strong> ${escapeHtml(c.fix)}</p>`}
+          <div class="check-meta">
+            <span class="pill-mini">${escapeHtml(c.category)}</span>
+            <span>Owner: ${escapeHtml(c.ownerHint || "—")}</span>
+            <span>Effort: ${escapeHtml(c.effort || "—")}</span>
+            ${!c.pass ? `<span class="mono">w${Math.round(c.weight || 0)}</span>` : ""}
+          </div>
+          ${
+            ann
+              ? `<div class="ai-annotate"><span class="badge ai">AI</span> ${escapeHtml(ann.plain_why || "")}${
+                  ann.fix_steps?.length
+                    ? "<ul>" + ann.fix_steps.map((s) => "<li>" + escapeHtml(s) + "</li>").join("") + "</ul>"
+                    : ""
+                }</div>`
+              : ""
+          }
         </div>
-        ${ann ? `<div class="ai-annotate"><span class="badge ai">AI</span> ${escapeHtml(ann.plain_why || "")}${ann.fix_steps?.length ? "<ul>" + ann.fix_steps.map((s) => "<li>" + escapeHtml(s) + "</li>").join("") + "</ul>" : ""}</div>` : ""}
       `;
+      card.querySelector("[data-toggle]")?.addEventListener("click", () => {
+        const body = card.querySelector(".check-body");
+        const btn = card.querySelector("[data-toggle]");
+        const isOpen = body.classList.toggle("open");
+        if (btn) btn.textContent = isOpen ? "−" : "+";
+      });
+      card.querySelector("[data-fix-id]")?.addEventListener("change", (e) => {
+        state.fixedLocal[c.id] = e.target.checked;
+        card.classList.toggle("is-done", e.target.checked);
+        updateFixProgress(failTotal);
+      });
       list.appendChild(card);
     });
   }
@@ -884,6 +1392,68 @@
       $("#btnShowAllChecks").textContent = state.showAllChecks ? "Show fails only" : "Show all checks";
       renderChecks();
     });
+    $("#btnExpandAll")?.addEventListener("click", () => {
+      state.expandAll = !state.expandAll;
+      $("#btnExpandAll").textContent = state.expandAll ? "Collapse all" : "Expand all";
+      renderChecks();
+    });
+    $("#btnCopyInsights")?.addEventListener("click", (e) => {
+      e.preventDefault();
+      copyInsightsNow();
+    });
+    $("#btnDownloadInsights")?.addEventListener("click", () => {
+      if (!state.report) {
+        toast("Run a study check first");
+        return;
+      }
+      if (!state.lastInsightsText) {
+        const r = state.report;
+        const sevs = severityBreakdown(r.checks);
+        const cats = categoryBreakdown(r.checks);
+        const failed = (r.checks || []).filter((c) => !c.pass);
+        state.lastInsightsText = buildInsightsText(r, buildInsights(r, sevs, cats, failed)).join("\n");
+      }
+      download("studyguard-insights.md", state.lastInsightsText, "text/markdown");
+      toast("Insights .md downloaded");
+    });
+    $("#btnSortWeight")?.addEventListener("click", () => {
+      state.sortByWeight = !state.sortByWeight;
+      if (state.report) buildFixFilters(state.report);
+      renderChecks();
+      toast(state.sortByWeight ? "Sorted by risk weight (highest first)" : "Default sort restored");
+    });
+    $("#btnFocusWeakest")?.addEventListener("click", () => {
+      const r = state.report;
+      if (!r) return;
+      const cats = categoryBreakdown(r.checks);
+      if (!cats.length) {
+        toast("No weak areas — nothing failed");
+        return;
+      }
+      state.fixFilterCat = cats[0][0];
+      state.fixFilterSev = "all";
+      showScreen("fixes");
+      buildFixFilters(r);
+      renderChecks();
+      toast("Focused on weakest area: " + cats[0][0]);
+    });
+    document.getElementById("reportHub")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-hub-go]");
+      if (!btn || !state.report) return;
+      const go = btn.dataset.hubGo;
+      if (go === "verdict") showScreen("verdict");
+      if (go === "fixes") showScreen("fixes");
+      if (go === "reops") {
+        renderReops();
+        showScreen("reops");
+      }
+      if (go === "insights") {
+        showScreen("verdict");
+        setTimeout(() => {
+          document.getElementById("insightAnchor")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 80);
+      }
+    });
     $("#btnDeepAssist")?.addEventListener("click", async () => {
       if (!aiEnabled()) {
         toast("Turn on AI in Settings first");
@@ -932,13 +1502,9 @@
       });
     });
     $("#btnCopy")?.addEventListener("click", async () => {
-      const text = $("#reopsOut").textContent;
-      try {
-        await navigator.clipboard.writeText(text);
-        toast("Copied");
-      } catch {
-        toast("Copy failed");
-      }
+      const text = $("#reopsOut")?.textContent || "";
+      const res = await copyText(text);
+      toast(res.ok ? "Copied" : "Copy blocked — try select-all in the packet box");
     });
     $("#btnExportMd")?.addEventListener("click", () => {
       if (!state.report) return;
@@ -1122,5 +1688,21 @@
     syncSettingsUI();
     // Hide all non-home screens cleanly
     showScreen("home");
+    // Keyboard: 1/2/3 jump report sections when a report exists
+    document.addEventListener("keydown", (e) => {
+      if (!state.report) return;
+      const tag = (e.target && e.target.tagName) || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.target?.isContentEditable) return;
+      if (e.key === "1") showScreen("verdict");
+      if (e.key === "2") showScreen("fixes");
+      if (e.key === "3") {
+        renderReops();
+        showScreen("reops");
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "i" && state.screen === "verdict") {
+        e.preventDefault();
+        copyInsightsNow();
+      }
+    });
   });
 })();
